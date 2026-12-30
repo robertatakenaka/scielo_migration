@@ -14,6 +14,7 @@ from scielo_classic_website.spsxml.sps_xml_article_meta import (  # XMLArticleMe
     XMLArticleMetaPagesInfoPipe,
     XMLArticleMetaPermissionPipe,
     XMLArticleMetaPublicationDatesPipe,
+    _create_date_element,
 )
 
 
@@ -106,6 +107,70 @@ class TestXMLArticleMetaAffiliationPipe(TestCase):
         )
         result = tostring(transformed[1])
         self.assertEqual(expected, result)
+
+
+class TestCreateDateElement(TestCase):
+    def _get_parts(self, date_text):
+        element = _create_date_element("pub-date", {}, date_text)
+        return [(node.tag, node.text) for node in element]
+
+    def test_complete_date(self):
+        self.assertEqual(
+            [("day", "16"), ("month", "09"), ("year", "2019")],
+            self._get_parts("20190916"),
+        )
+
+    def test_unknown_day_keeps_month_and_year(self):
+        self.assertEqual(
+            [("month", "09"), ("year", "2009")], self._get_parts("20090900")
+        )
+
+    def test_unknown_month_and_day_keeps_year(self):
+        self.assertEqual([("year", "2005")], self._get_parts("20050000"))
+
+    def test_unknown_month_discards_day(self):
+        self.assertEqual([("year", "2005")], self._get_parts("20050015"))
+
+    def test_date_without_day_or_month(self):
+        self.assertEqual(
+            [("month", "09"), ("year", "2009")], self._get_parts("200909")
+        )
+        self.assertEqual([("year", "2009")], self._get_parts("2009"))
+
+    def test_not_numeric_part_keeps_the_valid_ones(self):
+        self.assertEqual(
+            [("month", "09"), ("year", "2009")], self._get_parts("200909xx")
+        )
+
+    def test_invalid_year_has_no_parts(self):
+        self.assertEqual([], self._get_parts("00000916"))
+
+    def test_no_date(self):
+        self.assertIsNone(_create_date_element("pub-date", {}, None))
+
+
+class TestIssueYearIsNotReplacedByProcessingYear(TestCase):
+    """
+    Psicologia USP, v. 18, n. 2, 2007 (psi, S1678-51772007000200005):
+    processado em 2008. O ano do fascículo identifica o artigo no Pid Provider
+    e não pode ser trocado pelo ano do processamento.
+    """
+
+    def test_collection_date_has_issue_year(self):
+        document = _get_document(
+            [
+                {"v706": [{"_": "o"}], "v091": [{"_": "20080115"}]},
+                {"v706": [{"_": "f"}], "v065": [{"_": "20070600"}]},
+            ]
+        )
+        xml = etree.fromstring("<article><front><article-meta/></front></article>")
+
+        XMLArticleMetaPublicationDatesPipe().transform((document, xml))
+
+        self.assertEqual(
+            "2007", xml.findtext(".//pub-date[@date-type='collection']/year")
+        )
+        self.assertEqual("2008", xml.findtext(".//pub-date[@date-type='pub']/year"))
 
 
 class TestXMLArticleMetaPublicationDatesPipe(TestCase):

@@ -54,6 +54,27 @@ def create_node_with_fixed_html_text(element_name, html_text):
     return node
 
 
+def _get_date_parts(date_text):
+    """
+    Obtém as partes válidas de uma data do ISIS (YYYYMMDD), na ordem exigida
+    pelo JATS (day, month, year)
+
+    Mês e dia desconhecidos são representados por "00" (ex.: a data do
+    fascículo, v065, "20090900"). Uma parte só é válida se a mais abrangente
+    também for: não há mês sem ano, nem dia sem mês.
+    """
+    parts = []
+    for label, value in (
+        ("year", date_text[:4]),
+        ("month", date_text[4:6]),
+        ("day", date_text[6:8]),
+    ):
+        if not value.isdigit() or int(value) == 0:
+            break
+        parts.insert(0, (label, value))
+    return parts
+
+
 def _create_date_element(element_name, attributes, date_text):
     # '<pub-date publication-format="electronic" date-type="pub">'
     if not date_text:
@@ -62,13 +83,7 @@ def _create_date_element(element_name, attributes, date_text):
     date_element = ET.Element(element_name)
     for attr_name, attr_value in attributes.items():
         date_element.set(attr_name, attr_value)
-    year, month, day = date_text[:4], date_text[4:6], date_text[6:]
-    labels = ("day", "month", "year")
-    for label, value in zip(labels, (day, month, year)):
-        if not value.isdigit():
-            break
-        if int(value) == 0:
-            break
+    for label, value in _get_date_parts(date_text):
         e = ET.Element(label)
         e.text = value
         date_element.append(e)
